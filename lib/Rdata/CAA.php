@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Badcow\DNS\Rdata;
 
-use Badcow\DNS\Parser\Tokens;
 use Badcow\DNS\Validator;
 
 /**
@@ -150,10 +149,13 @@ class CAA implements RdataInterface
 
     public function fromText(string $text): void
     {
-        $rdata = explode(Tokens::SPACE, $text);
-        $this->setFlag((int) array_shift($rdata));
-        $this->setTag((string) array_shift($rdata));
-        $rdata = implode('', $rdata);
-        $this->setValue(trim($rdata, '"'));
+        $rdata = preg_split('/[ \t]+/', trim($text), 3);
+        if (false === $rdata) {
+            throw new \InvalidArgumentException('Unable to parse CAA record.');
+        }
+
+        $this->setFlag((int) $rdata[0]);
+        $this->setTag($rdata[1] ?? '');
+        $this->setValue(trim($rdata[2] ?? '', '"'));
     }
 }

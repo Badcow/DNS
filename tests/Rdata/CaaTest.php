@@ -71,6 +71,25 @@ class CaaTest extends TestCase
         $this->assertEquals('mailto:security@example.com', $caa->getValue());
     }
 
+    public function testFromTextPreservesSpacesInValue(): void
+    {
+        $text = '0 issue "letsencrypt.org;  validationmethods=dns-01"';
+        $caa = new CAA();
+        $caa->fromText($text);
+
+        $this->assertSame($text, $caa->toText());
+    }
+
+    public function testFromTextAcceptsHorizontalWhitespaceBetweenFields(): void
+    {
+        $caa = new CAA();
+        $caa->fromText("128\tissuewild  \"ca.example\"");
+
+        $this->assertSame(128, $caa->getFlag());
+        $this->assertSame(CAA::TAG_ISSUEWILD, $caa->getTag());
+        $this->assertSame('ca.example', $caa->getValue());
+    }
+
     public function testWire(): void
     {
         $expectation = chr(0).chr(5).'iodefmailto:security@example.com';
