@@ -12,4 +12,4 @@ _subdomain.mydomain.biz. 7200 IN MX 20 mail-gw2.example.net.
 _subdomain.mydomain.biz. 7200 IN MX 30 mail-gw3.example.net.
 mail._subdomain.mydomain.biz. 7200 IN TXT "THIS IS SOME TEXT; WITH A SEMICOLON"
 mail 3600 IN CNAME mx1.bizmail.
-@ 3600 IN MX 10 mail
+@ 3600 IN MX 10 mail.mydomain.biz.
