@@ -598,6 +598,28 @@ DNS;
         $this->assertEquals($expectation, ZoneBuilder::build($zone));
     }
 
+    public function testOriginIsAppliedToRdataDomainNames(): void
+    {
+        $zone = Parser::parse('.', "\$ORIGIN example.org.\n@ IN 10800 SOA ns1 postmaster 2 3600 7200 10800 3600\n@ IN MX 10 mail\nwww IN CNAME @\n\$ORIGIN sub\n@ IN NS ns2");
+
+        $this->assertEquals('example.org.', $zone->getName());
+
+        $soa = self::findRecord('example.org.', $zone, 'SOA')[0]->getRdata();
+        $this->assertEquals('ns1.example.org.', $soa->getMname());
+        $this->assertEquals('postmaster.example.org.', $soa->getRname());
+
+        $mx = self::findRecord('@', $zone, 'MX')[0]->getRdata();
+        $this->assertEquals('mail.example.org.', $mx->getExchange());
+
+        $cname = self::findRecord('www', $zone, 'CNAME')[0]->getRdata();
+        $this->assertEquals('example.org.', $cname->getTarget());
+
+        // A relative $ORIGIN expands against the previous origin, for both
+        // the record name and RDATA domain names.
+        $ns = self::findRecord('sub.example.org.', $zone, 'NS')[0]->getRdata();
+        $this->assertEquals('ns2.sub.example.org.', $ns->getTarget());
+    }
+
     public function testIssue89(): void
     {
         $zone = Parser::parse('tld.', "\$ORIGIN tld.\nzone.tld. 900 IN TXT 3600");

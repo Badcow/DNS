@@ -14,7 +14,15 @@ declare(strict_types=1);
 namespace Badcow\DNS\Parser;
 
 use Badcow\DNS\Classes;
+use Badcow\DNS\Rdata\AFSDB;
+use Badcow\DNS\Rdata\CNAME;
 use Badcow\DNS\Rdata\Factory;
+use Badcow\DNS\Rdata\KX;
+use Badcow\DNS\Rdata\MX;
+use Badcow\DNS\Rdata\NAPTR;
+use Badcow\DNS\Rdata\RP;
+use Badcow\DNS\Rdata\SOA;
+use Badcow\DNS\Rdata\SRV;
 use Badcow\DNS\Rdata\RdataInterface;
 use Badcow\DNS\Rdata\Types;
 use Badcow\DNS\ResourceRecord;
@@ -264,15 +272,73 @@ class Parser
             return $subdomain;
         }
 
-        if ('.' === $this->origin) {
-            return $subdomain.'.';
-        }
-
         if ('@' === $subdomain) {
             return $this->origin;
         }
 
+        if ('.' === $this->origin) {
+            return $subdomain.'.';
+        }
+
         return $subdomain.'.'.$this->origin;
+    }
+
+    /**
+     * Expand a domain name found in RDATA against the current $ORIGIN.
+     * Unlike record names, RDATA domain names are always made fully
+     * qualified, even when the $ORIGIN equals the zone name.
+     */
+    private function expandDomainName(?string $name): ?string
+    {
+        if (null === $name || '' === $name || '.' === substr($name, -1, 1)) {
+            return $name;
+        }
+
+        if ('@' === $name) {
+            return $this->origin;
+        }
+
+        if ('.' === $this->origin || '' === $this->origin) {
+            return $name.'.';
+        }
+
+        return $name.'.'.$this->origin;
+    }
+
+    /**
+     * Apply the current $ORIGIN to the domain-name fields of parsed RDATA,
+     * e.g. the SOA MNAME/RNAME or an MX exchange host.
+     */
+    private function applyOriginToRdata(RdataInterface $rdata): RdataInterface
+    {
+        if ($rdata instanceof SOA) {
+            $rdata->setMname((string) $this->expandDomainName($rdata->getMname()));
+            $rdata->setRname((string) $this->expandDomainName($rdata->getRname()));
+
+            // A zone parsed with the root as a placeholder name takes its
+            // name from the SOA origin.
+            if ('.' === $this->zone->getName() && '.' !== $this->origin) {
+                $this->zone->setName($this->origin);
+            }
+        } elseif ($rdata instanceof CNAME) {
+            // Also covers NS, PTR and DNAME, which extend CNAME.
+            $rdata->setTarget((string) $this->expandDomainName($rdata->getTarget()));
+        } elseif ($rdata instanceof MX) {
+            $rdata->setExchange((string) $this->expandDomainName($rdata->getExchange()));
+        } elseif ($rdata instanceof SRV) {
+            $rdata->setTarget((string) $this->expandDomainName($rdata->getTarget()));
+        } elseif ($rdata instanceof AFSDB) {
+            $rdata->setHostname((string) $this->expandDomainName($rdata->getHostname()));
+        } elseif ($rdata instanceof KX) {
+            $rdata->setExchanger((string) $this->expandDomainName($rdata->getExchanger()));
+        } elseif ($rdata instanceof NAPTR) {
+            $rdata->setReplacement((string) $this->expandDomainName($rdata->getReplacement()));
+        } elseif ($rdata instanceof RP) {
+            $rdata->setMailboxDomainName((string) $this->expandDomainName($rdata->getMailboxDomainName()));
+            $rdata->setTxtDomainName((string) $this->expandDomainName($rdata->getTxtDomainName()));
+        }
+
+        return $rdata;
     }
 
     /**
@@ -292,7 +358,8 @@ class Parser
 
         if ('$ORIGIN' === strtoupper($iterator->current())) {
             $iterator->next();
-            $this->origin = (string) $iterator->current();
+            // A relative $ORIGIN is expanded against the previous origin.
+            $this->origin = (string) $this->expandDomainName((string) $iterator->current());
         }
 
         if ('$INCLUDE' === strtoupper($iterator->current())) {
@@ -533,11 +600,11 @@ class Parser
         $iterator->next();
 
         if (array_key_exists($type, $this->rdataHandlers)) {
-            return $this->callRdataHandler($type, $iterator);
+            return $this->applyOriginToRdata($this->callRdataHandler($type, $iterator));
         }
 
         try {
-            return Factory::textToRdataType($type, $iterator->getRemainingAsString());
+            return $this->applyOriginToRdata(Factory::textToRdataType($type, $iterator->getRemainingAsString()));
         } catch (\Exception $exception) {
             throw new ParseException(sprintf('Could not extract Rdata from resource record "%s".', (string) $iterator), null, $exception);
         }
